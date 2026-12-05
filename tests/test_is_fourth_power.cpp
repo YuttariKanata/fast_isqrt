@@ -23,8 +23,9 @@ using namespace fast_isqrt;
     const uint64_t r2 = isqrt64(r);
     const bool expected = (static_cast<uint128_t>(r) * r == n) && (r2 * r2 == r);
     const bool actual128 = is_perfect_fourth_power128(n);
+    const bool actual_unfiltered = is_perfect_fourth_power128_unfiltered(n);
 
-    if (actual128 != expected) [[unlikely]] {
+    if (actual128 != expected || actual_unfiltered != expected) [[unlikely]] {
         std::cerr << std::format(
             "FAILED: is_perfect_fourth_power128(n)\n"
             "  n        = 0x{:016x}{:016x}\n"
@@ -61,8 +62,9 @@ using namespace fast_isqrt;
     const uint64_t r = isqrt128(n);
     const uint64_t r2 = isqrt64(r);
     const bool actual128 = is_perfect_fourth_power128(n);
+    const bool actual_unfiltered = is_perfect_fourth_power128_unfiltered(n);
 
-    if (actual128 != expected) [[unlikely]] {
+    if (actual128 != expected || actual_unfiltered != expected) [[unlikely]] {
         std::cerr << std::format(
             "FAILED: is_perfect_fourth_power128(n)\n"
             "  n        = 0x{:016x}{:016x}\n"
