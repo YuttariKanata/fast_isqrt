@@ -285,8 +285,8 @@ static void benchmark_case(
         result_sum = result.result_sum;
     }
 
-    std::cout << "   " << std::left << std::setw(31) << name
-              << std::right << median(times) << " ticks/call";
+    std::cout << "   " << std::left << std::setw(35) << name
+              << std::right << std::setw(8) << median(times) << " ticks/call";
 
     if constexpr (is_predicate) {
         const uint64_t hits = result_sum / SPEED_REPEATS;
@@ -337,7 +337,7 @@ static void benchmark_compare_case(
     const double old_median = median(old_times);
     const double new_median = median(new_times);
 
-    std::cout << "   " << std::left << std::setw(31) << name
+    std::cout << "   " << std::left << std::setw(28) << name
               << std::right
               << " old=" << std::setw(8) << old_median
               << " new=" << std::setw(8) << new_median
