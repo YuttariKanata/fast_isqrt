@@ -252,8 +252,7 @@ static Measurement measure(const std::vector<T>& data) {
     const uint64_t end = get_cpu_cycles_end();
     benchmark_sink = result_sum;
 
-    const uint64_t calls =
-        static_cast<uint64_t>(data.size()) * SPEED_REPEATS;
+    const uint64_t calls = static_cast<uint64_t>(data.size()) * SPEED_REPEATS;
 
     return {
         static_cast<double>(end - begin) / calls,
@@ -274,8 +273,7 @@ static void benchmark_case(
     std::string_view name,
     const std::vector<T>& data
 ) {
-    constexpr bool is_predicate =
-        std::is_same_v<decltype(Function(T{})), bool>;
+    constexpr bool is_predicate = std::is_same_v<decltype(Function(T{})), bool>;
 
     std::array<double, SPEED_TRIALS> times{};
     uint64_t result_sum = 0;
