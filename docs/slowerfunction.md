@@ -67,5 +67,4 @@
 | | Pure Quads (Worst-case) | 40.63302 cycles | 46.02782 cycles | **+5.39480** | 44.97082 cycles | **+4.33780** |
 | | Non-quadratic (Best-case) | 2.47415 cycles | 2.50792 cycles | **+0.03377** | 2.71561 cycles | **+0.24146** |
 
-
 `is_perfect_fourth_power128`には`Mod45`を適用する意義があります。
