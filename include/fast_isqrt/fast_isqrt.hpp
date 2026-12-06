@@ -3,11 +3,22 @@
 
 #include <bit>
 #include <cstdint>
+#include <cmath>
 #include <limits>
 
 #ifndef __SIZEOF_INT128__
 #error "fast_isqrt requires 128-bit integer support (__int128_t / __uint128_t) in Clang or GCC."
 #endif
+
+// このライブラリではIEEE 754 binary64形式のdoubleを使用する
+static_assert(
+    sizeof(double) == sizeof(std::uint64_t) &&
+    std::numeric_limits<double>::is_iec559 &&
+    std::numeric_limits<double>::radix == 2 &&
+    std::numeric_limits<double>::digits == 53 &&
+    std::numeric_limits<double>::max_exponent == 1024,
+    "fast_isqrt requires IEEE 754 binary64 double."
+);
 
 namespace fast_isqrt {
 
@@ -457,61 +468,38 @@ correct_is_perfect_fourth_power128(uint128_t x, uint64_t hi) noexcept {
 
 
 
-// IEEE 754 binary64 を使った近似4乗根の計算に必要な条件
-static_assert(sizeof(double) == sizeof(uint64_t));
-static_assert(std::numeric_limits<double>::is_iec559);
-static_assert(std::numeric_limits<double>::radix == 2);
-static_assert(std::numeric_limits<double>::digits == 53);
-static_assert(std::numeric_limits<double>::max_exponent == 1024);
 
-// 合同式フィルタを省略した128-bit 4乗数判定
-// 事前の合同式フィルタを通過する候補が多い場合に使用する
 [[nodiscard]] inline bool is_perfect_fourth_power128_unfiltered(uint128_t n) noexcept {
     const uint64_t hi = static_cast<uint64_t>(n >> 64);
-    if (hi == 0) {
-        return is_perfect_fourth_power64(static_cast<uint64_t>(n));
+    if (hi == 0 || hi == UINT64_MAX) [[unlikely]] {
+        return correct_is_perfect_fourth_power128(n, hi);
     }
 
-    // この範囲には128-bit 4乗数が存在しない
-    if (hi == UINT64_MAX) [[unlikely]] {
-        return false;
-    }
-
-    // n のビット長を求める
-    const unsigned bit_length = 128u - static_cast<unsigned>(__builtin_clzll(hi));
-
-    // 上位53-bitを取り出して正規化する
-    const unsigned shift = bit_length - 53u;
+    // n のビット長から正規化に必要なシフト量を求める
+    const unsigned shift = 75u - __builtin_clzll(hi);
     const unsigned q = shift >> 2;
     const unsigned t = shift & 3u;
+
     const uint64_t top = static_cast<uint64_t>(n >> shift);
 
-    // 53-bit整数なので double で正確に表現できる
+    // 上位53-bitをdoubleに変換し、2^tを掛ける
     const double top_d = static_cast<double>(top);
-
-    // 指数部を変更して2^tを掛ける
     const uint64_t top_bits = std::bit_cast<uint64_t>(top_d) + (static_cast<uint64_t>(t) << 52);
     const double scaled_top = std::bit_cast<double>(top_bits);
 
-    // 2回の平方根で4乗根を近似する
+    // 2回の平方根で4乗根を近似し、2^qを掛ける
     const double root_small = sqrt_d(sqrt_d(scaled_top));
-
-    // 指数部を変更して2^qを掛ける
     const uint64_t root_bits = std::bit_cast<uint64_t>(root_small) + (static_cast<uint64_t>(q) << 52);
     const double root_approx = std::bit_cast<double>(root_bits);
 
-    // 最近接整数を候補とする
-    const uint64_t r = static_cast<uint64_t>(root_approx + 0.5);
+    // 近似値は真の4乗根以下かつ誤差1未満なので、切り上げれば正確な候補が得られる
+    const uint64_t r = static_cast<uint64_t>(static_cast<int64_t>(std::ceil(root_approx)));
 
-    // 128-bit整数の4乗根はUINT32_MAX以下
-    if (r > UINT32_MAX) [[unlikely]] {
-        return false;
-    }
-
-    // 4乗根候補を整数演算で厳密に検証する
+    // 4乗を整数演算で厳密に検証する
     const uint64_t r2 = r * r;
     return static_cast<uint128_t>(r2) * r2 == n;
 }
+
 
 
 } // namespace fast_isqrt
