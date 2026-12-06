@@ -225,20 +225,16 @@ struct Measurement {
     uint64_t result_sum;
 };
 
-// 同じ計測手順で関数を実行する
+// 関数をコンパイル時に指定して計測する
 // 戻り値の合計を保存し、計測対象の処理が除去されないようにする
-// bool関数の場合、result_sumはtrueの合計になる
-// ルート関数の場合、result_sumは結果のチェックサムになる
-template <class T, class F>
-static Measurement measure(
-    const std::vector<T>& data,
-    F function
-) {
+// bool関数ではtrueの件数、それ以外の関数では結果のチェックサムになる
+template <auto Function, class T>
+static Measurement measure(const std::vector<T>& data) {
     uint64_t warm_sum = 0;
 
     for (unsigned rep = 0; rep < WARMUP_REPEATS; ++rep) {
         for (T n : data) {
-            warm_sum += static_cast<uint64_t>(function(n));
+            warm_sum += static_cast<uint64_t>(Function(n));
         }
     }
 
@@ -249,14 +245,15 @@ static Measurement measure(
 
     for (uint64_t rep = 0; rep < SPEED_REPEATS; ++rep) {
         for (T n : data) {
-            result_sum += static_cast<uint64_t>(function(n));
+            result_sum += static_cast<uint64_t>(Function(n));
         }
     }
 
     const uint64_t end = get_cpu_cycles_end();
     benchmark_sink = result_sum;
 
-    const uint64_t calls = static_cast<uint64_t>(data.size()) * SPEED_REPEATS;
+    const uint64_t calls =
+        static_cast<uint64_t>(data.size()) * SPEED_REPEATS;
 
     return {
         static_cast<double>(end - begin) / calls,
@@ -271,19 +268,20 @@ static double median(std::array<double, SPEED_TRIALS> values) {
 }
 
 // 単一関数のベンチマークを行う
-// is_predicateがtrueの場合はtrueの件数も表示する
-template <class T, class F>
+// 戻り値がboolの場合はtrueの件数も表示する
+template <auto Function, class T>
 static void benchmark_case(
     std::string_view name,
-    const std::vector<T>& data,
-    F function,
-    bool is_predicate
+    const std::vector<T>& data
 ) {
+    constexpr bool is_predicate =
+        std::is_same_v<decltype(Function(T{})), bool>;
+
     std::array<double, SPEED_TRIALS> times{};
     uint64_t result_sum = 0;
 
     for (std::size_t trial = 0; trial < SPEED_TRIALS; ++trial) {
-        const Measurement result = measure(data, function);
+        const Measurement result = measure<Function>(data);
         times[trial] = result.ticks_per_call;
         result_sum = result.result_sum;
     }
@@ -291,7 +289,7 @@ static void benchmark_case(
     std::cout << "   " << std::left << std::setw(31) << name
               << std::right << median(times) << " ticks/call";
 
-    if (is_predicate) {
+    if constexpr (is_predicate) {
         const uint64_t hits = result_sum / SPEED_REPEATS;
         std::cout << "  Hits: " << hits << "/" << data.size();
     }
@@ -299,22 +297,15 @@ static void benchmark_case(
     std::cout << '\n';
 }
 
-// 既存版とフィルタなし版を同じ入力で比較する
-static void benchmark_fourth128_case(
+// 2つの関数を同じ入力で比較する
+// 計測前に全入力の判定結果が一致することを確認する
+template <auto OldFunction, auto NewFunction>
+static void benchmark_compare_case(
     std::string_view name,
     const std::vector<uint128_t>& data
 ) {
-    const auto old_function = [](uint128_t n) noexcept {
-        return is_perfect_fourth_power128(n);
-    };
-
-    const auto new_function = [](uint128_t n) noexcept {
-        return is_perfect_fourth_power128_unfiltered(n);
-    };
-
-    // 計測前に全入力の判定結果が一致することを確認する
     for (uint128_t n : data) {
-        if (old_function(n) != new_function(n)) {
+        if (OldFunction(n) != NewFunction(n)) {
             std::cerr << "判定結果が一致しません: " << name << '\n';
             std::exit(EXIT_FAILURE);
         }
@@ -331,11 +322,11 @@ static void benchmark_fourth128_case(
 
         // 測定順序を交互に変えて順序依存の偏りを抑える
         if ((trial & 1) == 0) {
-            old_result = measure(data, old_function);
-            new_result = measure(data, new_function);
+            old_result = measure<OldFunction>(data);
+            new_result = measure<NewFunction>(data);
         } else {
-            new_result = measure(data, new_function);
-            old_result = measure(data, old_function);
+            new_result = measure<NewFunction>(data);
+            old_result = measure<OldFunction>(data);
         }
 
         old_times[trial] = old_result.ticks_per_call;
@@ -364,59 +355,71 @@ static void print_section(std::string_view name) {
 
 static void benchmark_isqrt64(const BenchmarkData& data) {
     print_section("isqrt64");
-    benchmark_case("Random 64-bit", data.random64, [](uint64_t n) { return isqrt64(n); }, false);
+    benchmark_case<isqrt64>("Random 64-bit", data.random64);
 }
 
 static void benchmark_isqrt128(const BenchmarkData& data) {
     print_section("isqrt128");
-    benchmark_case("Random 128-bit", data.random128,
-        [](uint128_t n) { return isqrt128(n); }, false);
+    benchmark_case<isqrt128>("Random 128-bit", data.random128);
 }
 
 static void benchmark_perfect_square64(const BenchmarkData& data) {
     print_section("is_perfect_square64");
-    benchmark_case("Random inputs", data.random64,
-        [](uint64_t n) { return is_perfect_square64(n); }, true);
-    benchmark_case("Perfect squares", data.squares64,
-        [](uint64_t n) { return is_perfect_square64(n); }, true);
-    benchmark_case("Non-squares (Mod64 reject)", data.non_squares64,
-        [](uint64_t n) { return is_perfect_square64(n); }, true);
+    benchmark_case<is_perfect_square64>("Random inputs", data.random64);
+    benchmark_case<is_perfect_square64>("Perfect squares", data.squares64);
+    benchmark_case<is_perfect_square64>(
+        "Non-squares (Mod64 reject)", data.non_squares64
+    );
 }
 
 static void benchmark_perfect_square128(const BenchmarkData& data) {
     print_section("is_perfect_square128");
-    benchmark_case("Random inputs", data.random128,
-        [](uint128_t n) { return is_perfect_square128(n); }, true);
-    benchmark_case("Perfect squares", data.squares128,
-        [](uint128_t n) { return is_perfect_square128(n); }, true);
-    benchmark_case("Non-squares (Mod64 reject)", data.non_squares128,
-        [](uint128_t n) { return is_perfect_square128(n); }, true);
+    benchmark_case<is_perfect_square128>("Random inputs", data.random128);
+    benchmark_case<is_perfect_square128>("Perfect squares", data.squares128);
+    benchmark_case<is_perfect_square128>(
+        "Non-squares (Mod64 reject)", data.non_squares128
+    );
 }
 
 static void benchmark_perfect_fourth_power64(const BenchmarkData& data) {
     print_section("is_perfect_fourth_power64");
-    benchmark_case("Random inputs", data.random64,
-        [](uint64_t n) { return is_perfect_fourth_power64(n); }, true);
-    benchmark_case("Perfect fourth powers", data.fourth_powers64,
-        [](uint64_t n) { return is_perfect_fourth_power64(n); }, true);
-    benchmark_case("Non-fourth powers (Mod64 reject)", data.non_fourth_powers64,
-        [](uint64_t n) { return is_perfect_fourth_power64(n); }, true);
+    benchmark_case<is_perfect_fourth_power64>("Random inputs", data.random64);
+    benchmark_case<is_perfect_fourth_power64>(
+        "Perfect fourth powers", data.fourth_powers64
+    );
+    benchmark_case<is_perfect_fourth_power64>(
+        "Non-fourth powers (Mod64 reject)", data.non_fourth_powers64
+    );
 }
 
 static void benchmark_perfect_fourth_power128(const BenchmarkData& data) {
     print_section("is_perfect_fourth_power128");
-    benchmark_fourth128_case("Random inputs", data.random128);
-    benchmark_fourth128_case("Mod64 reject", data.mod64_reject128);
-    benchmark_fourth128_case("Mod64 pass / Mod45 reject",
-        data.mod64_pass_mod45_reject128);
-    benchmark_fourth128_case("Mod64 + Mod45 pass",
-        data.mod64_mod45_pass128);
-    benchmark_fourth128_case("Perfect fourth powers", data.fourth_powers128);
+    benchmark_compare_case<
+        is_perfect_fourth_power128,
+        is_perfect_fourth_power128_unfiltered
+    >("Random inputs", data.random128);
+    benchmark_compare_case<
+        is_perfect_fourth_power128,
+        is_perfect_fourth_power128_unfiltered
+    >("Mod64 reject", data.mod64_reject128);
+    benchmark_compare_case<
+        is_perfect_fourth_power128,
+        is_perfect_fourth_power128_unfiltered
+    >("Mod64 pass / Mod45 reject", data.mod64_pass_mod45_reject128);
+    benchmark_compare_case<
+        is_perfect_fourth_power128,
+        is_perfect_fourth_power128_unfiltered
+    >("Mod64 + Mod45 pass", data.mod64_mod45_pass128);
+    benchmark_compare_case<
+        is_perfect_fourth_power128,
+        is_perfect_fourth_power128_unfiltered
+    >("Perfect fourth powers", data.fourth_powers128);
 }
 
 } // 名前空間
 
 int main() {
+    std::cout << std::fixed << std::setprecision(3);
     std::cout << "\nPerformance & Latency Benchmark (TSC ticks)...\n";
     std::cout << "Samples=" << SPEED_SAMPLES
               << ", repeats=" << SPEED_REPEATS
