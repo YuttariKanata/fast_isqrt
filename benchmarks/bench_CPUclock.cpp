@@ -9,6 +9,7 @@
 #include <iostream>
 #include <random>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #if defined(__x86_64__) || defined(__amd64__)
@@ -19,10 +20,10 @@ using namespace fast_isqrt;
 
 namespace {
 
-constexpr std::size_t SPEED_SAMPLES = 8192;
-constexpr uint64_t SPEED_REPEATS = 2048;
-constexpr std::size_t SPEED_TRIALS = 5;
-constexpr unsigned WARMUP_REPEATS = 4;
+constexpr std::size_t SPEED_SAMPLES = 32768;       // 入力データごとの要素数
+constexpr uint64_t SPEED_REPEATS = 4096;           // 1試行あたりの走査回数
+constexpr std::size_t SPEED_TRIALS = 5;             // 測定試行数
+constexpr unsigned WARMUP_REPEATS = 8;              // ウォームアップの走査回数
 
 // 計測結果が最適化で取り除かれないよう、計測後に値を保存する
 volatile uint64_t benchmark_sink = 0;
@@ -137,7 +138,7 @@ static std::vector<uint128_t> make_filtered128(
 
     while (data.size() < SPEED_SAMPLES) {
         if (++attempts > max_attempts) {
-            std::cerr << "合同条件を満たす入力を生成できませんでした。\n";
+            std::cerr << "合同条件を満たす入力を生成できませんでした。" << std::endl;
             std::exit(EXIT_FAILURE);
         }
 
@@ -292,7 +293,7 @@ static void benchmark_case(
         std::cout << "  Hits: " << hits << "/" << data.size();
     }
 
-    std::cout << '\n';
+    std::cout << std::endl;
 }
 
 // 2つの関数を同じ入力で比較する
@@ -304,7 +305,7 @@ static void benchmark_compare_case(
 ) {
     for (uint128_t n : data) {
         if (OldFunction(n) != NewFunction(n)) {
-            std::cerr << "判定結果が一致しません: " << name << '\n';
+            std::cerr << "判定結果が一致しません: " << name << std::endl;
             std::exit(EXIT_FAILURE);
         }
     }
@@ -343,12 +344,12 @@ static void benchmark_compare_case(
               << " speedup=" << std::setw(7)
               << old_median / new_median << "x"
               << "  Hits(old/new): " << old_hits << "/" << new_hits
-              << '\n';
+              << std::endl;
 }
 
 static void print_section(std::string_view name) {
     std::cout << "\n [" << name << "]\n";
-    std::cout << "--------------------------------------------------\n";
+    std::cout << "--------------------------------------------------" << std::endl;
 }
 
 static void benchmark_isqrt64(const BenchmarkData& data) {
@@ -365,49 +366,46 @@ static void benchmark_perfect_square64(const BenchmarkData& data) {
     print_section("is_perfect_square64");
     benchmark_case<is_perfect_square64>("Random inputs", data.random64);
     benchmark_case<is_perfect_square64>("Perfect squares", data.squares64);
-    benchmark_case<is_perfect_square64>(
-        "Non-squares (Mod64 reject)", data.non_squares64
-    );
+    benchmark_case<is_perfect_square64>("Non-squares (Mod64 reject)", data.non_squares64);
 }
 
 static void benchmark_perfect_square128(const BenchmarkData& data) {
     print_section("is_perfect_square128");
     benchmark_case<is_perfect_square128>("Random inputs", data.random128);
     benchmark_case<is_perfect_square128>("Perfect squares", data.squares128);
-    benchmark_case<is_perfect_square128>(
-        "Non-squares (Mod64 reject)", data.non_squares128
-    );
+    benchmark_case<is_perfect_square128>("Non-squares (Mod64 reject)", data.non_squares128);
 }
 
 static void benchmark_perfect_fourth_power64(const BenchmarkData& data) {
     print_section("is_perfect_fourth_power64");
     benchmark_case<is_perfect_fourth_power64>("Random inputs", data.random64);
-    benchmark_case<is_perfect_fourth_power64>(
-        "Perfect fourth powers", data.fourth_powers64
-    );
-    benchmark_case<is_perfect_fourth_power64>(
-        "Non-fourth powers (Mod64 reject)", data.non_fourth_powers64
-    );
+    benchmark_case<is_perfect_fourth_power64>("Perfect fourth powers", data.fourth_powers64);
+    benchmark_case<is_perfect_fourth_power64>("Non-fourth powers (Mod64 reject)", data.non_fourth_powers64);
 }
 
 static void benchmark_perfect_fourth_power128(const BenchmarkData& data) {
     print_section("is_perfect_fourth_power128");
+    
     benchmark_compare_case<
         is_perfect_fourth_power128,
         is_perfect_fourth_power128_unfiltered
     >("Random inputs", data.random128);
+    
     benchmark_compare_case<
         is_perfect_fourth_power128,
         is_perfect_fourth_power128_unfiltered
     >("Mod64 reject", data.mod64_reject128);
+    
     benchmark_compare_case<
         is_perfect_fourth_power128,
         is_perfect_fourth_power128_unfiltered
     >("Mod64 pass / Mod45 reject", data.mod64_pass_mod45_reject128);
+    
     benchmark_compare_case<
         is_perfect_fourth_power128,
         is_perfect_fourth_power128_unfiltered
     >("Mod64 + Mod45 pass", data.mod64_mod45_pass128);
+    
     benchmark_compare_case<
         is_perfect_fourth_power128,
         is_perfect_fourth_power128_unfiltered
@@ -418,11 +416,16 @@ static void benchmark_perfect_fourth_power128(const BenchmarkData& data) {
 
 int main() {
     std::cout << std::fixed << std::setprecision(3);
-    std::cout << "\nPerformance & Latency Benchmark (TSC ticks)...\n";
+    std::cout << std::endl << "Performance & Latency Benchmark (TSC ticks)..." << std::endl;
     std::cout << "Samples=" << SPEED_SAMPLES
               << ", repeats=" << SPEED_REPEATS
               << ", trials=" << SPEED_TRIALS
-              << ", warmup repeats=" << WARMUP_REPEATS << '\n';
+              << ", warmup repeats=" << WARMUP_REPEATS << std::endl;
+    std::cout << "Calls/trial="
+              << static_cast<uint64_t>(SPEED_SAMPLES) * SPEED_REPEATS
+              << ", calls/function="
+              << static_cast<uint64_t>(SPEED_SAMPLES) * SPEED_REPEATS * SPEED_TRIALS
+              << std::endl;
 
     const BenchmarkData data = make_benchmark_data();
 
@@ -433,6 +436,6 @@ int main() {
     benchmark_perfect_fourth_power64(data);
     benchmark_perfect_fourth_power128(data);
 
-    std::cout << "\n[OK] Benchmark Completed Successfully!\n";
+    std::cout << std::endl << "[OK] Benchmark Completed Successfully!" << std::endl;
     return 0;
 }
